@@ -37,11 +37,25 @@ def parse(text, previous, bookings, now):
     elif "洗衣機" in text:
         payload["service"] = "洗衣機維修"
     if payload["action"] != "create":
-        mentioned = [b for b in active if b["id"] in text]
+        # Booking cards show only the start of an id, so accept a prefix; skip mobile numbers.
+        ids = re.findall(
+            r"(?<![0-9a-f])(?!09\d{8}(?![0-9a-f]))[0-9a-f]{10,32}(?![0-9a-f])", text.lower()
+        )
+        mentioned = [
+            b for b in active if b["id"] in text or any(b["id"].startswith(i) for i in ids)
+        ]
+        services = [s for s in ("冷氣維修", "洗衣機維修") if s[:-2] in text]
         if len(mentioned) == 1:
             payload["booking_id"] = mentioned[0]["id"]
-        elif len(active) == 1:
-            payload.setdefault("booking_id", active[0]["id"])
+        else:
+            # Never swap in another booking when the user named one that does not match.
+            candidates = [
+                b["id"] for b in active if not ids and services in ([], [b.get("service")])
+            ]
+            if (ids or services) and payload.get("booking_id") not in candidates:
+                payload.pop("booking_id", None)
+            if len(active) == 1 and candidates:
+                payload.setdefault("booking_id", candidates[0])
     today = datetime.fromtimestamp(now, TAIPEI).date()
     date_match = re.search(r"(\d{4}-\d{2}-\d{2})", text)
     day = date_match.group(1) if date_match else None
