@@ -103,3 +103,41 @@ def test_new_create_intent_does_not_inherit_pending_cancel_action():
     result = parse("我要預約洗衣機維修 2030-01-09 14:00", previous, [], 1893456000)
     assert result["proposal"]["action"] == "create"
     assert not result["proposal"].get("booking_id")
+
+
+def test_mock_parser_never_swaps_in_a_booking_the_user_did_not_name():
+    from agent.mock import parse
+
+    cancelled = {"id": "a" * 32, "status": "cancelled", "service": "冷氣維修"}
+    active = {"id": "b" * 32, "status": "active", "service": "洗衣機維修"}
+    bookings = [cancelled, active]
+
+    def selected(text, previous=None):
+        return parse(text, previous, bookings, 1893456000)["proposal"].get("booking_id")
+
+    for text in (
+        f"取消預約 {cancelled['id']}",
+        f"取消預約 {cancelled['id'][:10]}",
+        f"取消預約 {cancelled['id'][:10].upper()}",
+        "取消冷氣維修預約",
+        "取消冷氣的預約，洗衣機留著",
+        f"改期 {cancelled['id']} 後天 16:00",
+    ):
+        assert selected(text) is None, text
+
+    for text in (
+        "取消預約",
+        "取消洗衣機維修預約",
+        f"取消預約 {active['id']}",
+        f"取消預約 {active['id'][:10]}",
+        "取消預約 0912345678",
+        "改期 後天 16:00",
+    ):
+        assert selected(text) == active["id"], text
+
+    pending = {
+        "status": "waiting_confirmation",
+        "payload": {"action": "reschedule", "booking_id": active["id"]},
+    }
+    assert selected("改到 2030-01-09 14:00", pending) == active["id"]
+    assert selected("改到 2030-01-09 14:00，冷氣那筆", pending) is None
