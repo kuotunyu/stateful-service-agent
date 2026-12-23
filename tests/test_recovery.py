@@ -29,8 +29,9 @@ def test_real_process_termination_then_restart_preserves_one_effect(tmp_path, fa
     marker = tmp_path / "ready.json"
     # Only this test's own process is terminated. The marker is written after the
     # real service has persisted the fault boundary, never after a simulated write.
+    # It is renamed into place because the kill follows as soon as the file exists.
     script = """
-import json,sys,time
+import json,os,sys,time
 from pathlib import Path
 from agent.service import BookingService
 svc=BookingService(sys.argv[1])
@@ -38,7 +39,9 @@ session=svc.new_session('alice')['id']
 turn=svc.begin_turn(session,'request','create')
 op=svc.propose(session,turn['revision'],{'action':'create','service':'冷氣維修','slot':'2030-01-08T10:00:00+08:00'})
 svc.confirm(session,op['id'],op['confirmation'],fault=sys.argv[3])
-Path(sys.argv[2]).write_text(json.dumps({'session':session,'op':op['id']}))
+partial=Path(sys.argv[2]+'.partial')
+partial.write_text(json.dumps({'session':session,'op':op['id']}))
+os.replace(partial,sys.argv[2])
 time.sleep(30)
 """
     child = subprocess.Popen([sys.executable, "-c", script, str(database), str(marker), fault])
