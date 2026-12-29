@@ -297,6 +297,25 @@ function renderConfirmation() {
     node("div", actions[op.action], "ticket-action"),
     badge(confirmationExpired(op) && uncertainOperationId !== op.id ? "expired" : op.status),
   );
+  const abandon = button("放棄這次操作", "secondary", async () => {
+    await api(`/api/operations/${op.id}/abandon`, {});
+    clearNotice();
+    await refresh();
+  });
+  if (op.action === "cancel" && op.status === "draft") {
+    stopConfirmationTimer();
+    const { booking_id, service, date, time, slot } = op.payload;
+    const details = [booking_id, service, date, time, !date && !time && slot ? slot : null]
+      .filter(Boolean)
+      .join(" · ");
+    if (details) body.append(node("p", `指定條件　${details}`));
+    body.append(
+      node("p", "請核對預約編號、項目和時間，補充正確條件或改用預約卡。目前尚未取消。", "notice"),
+      abandon,
+    );
+    target.append(body);
+    return;
+  }
   const dl = node("dl", undefined, "ticket-data");
   const booking =
     op.action === "create"
@@ -350,13 +369,7 @@ function renderConfirmation() {
     controls.append(button("重新填寫", "primary", () => restoreOperation(op)));
   if (op.status === "executing")
     controls.append(button("查證結果與恢復", "primary", recover));
-  controls.append(
-    button("放棄這次操作", "secondary", async () => {
-      await api(`/api/operations/${op.id}/abandon`, {});
-      clearNotice();
-      await refresh();
-    }),
-  );
+  controls.append(abandon);
   body.append(controls);
   target.append(body);
   updateConfirmationExpiry(op);

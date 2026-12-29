@@ -11,7 +11,9 @@ def svc(tmp_path):
     return BookingService(tmp_path / "test.db")
 
 
-def draft(svc, session, action="create", slot="2030-01-08T10:00:00+08:00", **extra):
+def draft(svc, session, action="create", slot=None, **extra):
+    if action == "create" and slot is None:
+        slot = "2030-01-08T10:00:00+08:00"
     turn = svc.begin_turn(
         session, extra.pop("request_id", "request-" + __import__("uuid").uuid4().hex), action
     )
