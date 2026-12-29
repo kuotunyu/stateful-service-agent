@@ -228,6 +228,25 @@ class BookingService:
             raise SlotValidationError("past_slot", "date", "預約時段必須在未來。")
         return parsed.isoformat()
 
+    @staticmethod
+    def _cancel_matches(proposal, booking):
+        # The booked slot is canonical Taipei time. A full slot may use another offset.
+        slot = booking["slot"]
+        if proposal.slot is not None:
+            try:
+                requested = datetime.fromisoformat(proposal.slot)
+            except ValueError:
+                raise SlotValidationError(
+                    "invalid_slot", "slot", "請指定完整日期與時段。"
+                ) from None
+            if requested.tzinfo is None or requested != datetime.fromisoformat(slot):
+                return False
+        return (
+            proposal.service in (None, booking["service"])
+            and proposal.date in (None, slot[:10])
+            and proposal.time in (None, slot[11:16])
+        )
+
     def repair_slot_draft(self, session, revision, raw, error):
         """New incomplete draft only; never revive an old confirmation or bypass policy."""
         payload = Proposal.model_validate(raw).model_dump()
@@ -288,10 +307,12 @@ class BookingService:
                     and observed_versions.get(booking["id"]) != booking["version"]
                 ):
                     raise Conflict("預約資訊尚未查詢或已變更，請重新查詢後提出操作。")
-                expected = booking["version"]
-                payload["service"] = booking["service"]
-                if proposal.action == "cancel":
-                    payload["slot"] = booking["slot"]
+                # Keep conflicting details in a draft for correction, without authorizing a target.
+                if proposal.action != "cancel" or self._cancel_matches(proposal, booking):
+                    expected = booking["version"]
+                    payload["service"] = booking["service"]
+                    if proposal.action == "cancel":
+                        payload["slot"] = booking["slot"]
             if payload["slot"] and proposal.action != "cancel":
                 payload["slot"] = self._slot(payload["slot"])
                 if (payload["date"] and payload["date"] != payload["slot"][:10]) or (
@@ -320,7 +341,7 @@ class BookingService:
                     json.dumps(payload, ensure_ascii=False),
                     expected,
                     "draft",
-                    secrets.token_urlsafe(32),
+                    secrets.token_urlsafe(32) if complete else "",
                     now + 300,
                     now,
                     now,
